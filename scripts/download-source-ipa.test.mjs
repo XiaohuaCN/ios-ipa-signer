@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { downloadSource, curlDownload, retryableCurl, validateIpa } from './download-source-ipa.mjs';
+import { downloadClaim, downloadSource, curlDownload, retryableCurl, validateIpa } from './download-source-ipa.mjs';
 
 async function workspace(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'ipa-download-test-'));
@@ -114,3 +114,16 @@ test('real curl follows redirects, stops low-speed responses and recovers partia
     await assert.rejects(validateIpa(join(dir, 'invalid.ipa')), { code: 'EIPA' });
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }));
+
+test('accelerated GET stays scoped, masks credentials and falls back without headers',async()=>{
+  const options={url:'https://sample.oss-example.aliyuncs.com/ipa/source/app.ipa'};
+  const transfer={url:options.url.replace('oss-example','oss-accelerate'),date:new Date().toUTCString(),authorization:'OSS exampleID:c2VjcmV0'};
+  const calls=[],logs=[];
+  await downloadClaim(options,transfer,async item=>{calls.push(item);if(item.options)throw Error('private');},line=>logs.push(line));
+  assert.equal(calls[0].options.ossAuth,transfer);
+  assert.equal(calls[1],options);
+  assert.ok(!logs.filter(line=>!line.startsWith('::add-mask::')).join('').match(/exampleID|private|aliyuncs/));
+  for(const url of [transfer.url.replace('sample','other'),transfer.url+'bad',transfer.url+'?query']){
+    await downloadClaim(options,{...transfer,url},async item=>assert.equal(item,options));
+  }
+});
