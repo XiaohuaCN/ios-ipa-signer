@@ -7,12 +7,12 @@ import { prepareClaim,maskCommand } from './prepare-signing-claim.mjs';
 import { runPrivateSigner } from './run-signing-private.mjs';
 test('claim materials are individually masked and private files preserve values',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'privacy-claim-'));try{
-    const claim={job_id:'job',claim_token:'claim-secret',source_ipa_url:'https://files.example/source.ipa',p12_base64:Buffer.from('mock-key').toString('base64'),p12_password:'safe-password',mobileprovision_base64:Buffer.from('mock-profile').toString('base64'),upload_headers:{Authorization:'upload-secret'}};
+    const claim={job_id:'sample-job',claim_token:'claim-secret',source_ipa_url:'https://files.example/source.ipa',p12_base64:Buffer.from('mock-key').toString('base64'),p12_password:'safe-password',mobileprovision_base64:Buffer.from('mock-profile').toString('base64'),upload_headers:{Authorization:'upload-secret'}};
     const path=join(dir,'claim.json');await writeFile(path,JSON.stringify(claim));const logs=[];
     await prepareClaim(path,dir,line=>logs.push(line));
-    assert.ok(logs.every(l=>l.startsWith('::add-mask::')));for(const key of ['claim_token','source_ipa_url','p12_base64','p12_password','mobileprovision_base64'])assert.ok(logs.includes(maskCommand(claim[key])));
+    assert.ok(logs.every(l=>l.startsWith('::add-mask::')));for(const key of ['job_id','claim_token','source_ipa_url','p12_base64','p12_password','mobileprovision_base64'])assert.ok(logs.includes(maskCommand(claim[key])));
     assert.equal(await readFile(join(dir,'p12.password'),'utf8'),claim.p12_password);assert.equal((await stat(join(dir,'p12.password'))).mode&0o777,0o600);
-    claim.p12_password='1';await writeFile(path,JSON.stringify(claim));const short=[];await prepareClaim(path,dir,l=>short.push(l));assert.ok(!short.includes('::add-mask::1'));assert.equal(await readFile(join(dir,'p12.password'),'utf8'),'1');
+    claim.p12_password='x';await writeFile(path,JSON.stringify(claim));const short=[];await prepareClaim(path,dir,l=>short.push(l));assert.ok(!short.includes('::add-mask::x'));assert.equal(await readFile(join(dir,'p12.password'),'utf8'),'x');
   }finally{await rm(dir,{recursive:true,force:true})}
 });
 test('workflow mask data is escaped rather than interpreted as a command',()=>assert.equal(maskCommand('secret%\r\n::warning::data'),'::add-mask::secret%25%0D%0A::warning::data'));

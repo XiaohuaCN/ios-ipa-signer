@@ -107,11 +107,14 @@ function secureUrl(value) {
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw protocolError();
   return url.href;
 }
-function ossTicket(ticket) {
+function ossTicket(ticket, storageHost) {
   const upload = new URL(secureUrl(ticket.upload_url));
   const download = new URL(secureUrl(ticket.signed_ipa_url));
-  if (!/^[a-z0-9-]+\.oss-(?:accelerate|[a-z0-9-]+)\.aliyuncs\.com$/.test(upload.hostname) ||
-      download.hostname !== upload.hostname.replace('.oss-accelerate.', '.oss-cn-hangzhou.') ||
+  const regional = /^([a-z0-9-]+)\.oss-([a-z0-9-]+)\.aliyuncs\.com$/.exec(download.hostname);
+  if (!regional || regional[2] === 'accelerate' || (storageHost && download.hostname !== storageHost) ||
+      !/^[a-z0-9-]+\.oss-(?:accelerate|[a-z0-9-]+)\.aliyuncs\.com$/.test(upload.hostname) ||
+      upload.port || download.port ||
+      (upload.hostname !== download.hostname && upload.hostname !== `${regional[1]}.oss-accelerate.aliyuncs.com`) ||
       download.pathname !== upload.pathname || download.search ||
       ticket.upload_headers?.['Content-Type'] !== 'application/octet-stream') throw protocolError();
   return { upload: upload.href, download: download.href };
@@ -144,16 +147,16 @@ export function curlPut({ file, url, deadlineMs, size = 0, log = console.error, 
     child.stdin.end('url = ' + quote(url) + '\nheader = "Content-Type: application/octet-stream"\n');
   });
 }
-export async function uploadOssFile({ file, size, ticket, getTicket, put = curlPut, log = console.error, sleep, now = Date.now, budgetMs = 30 * 60 * 1000 }) {
+export async function uploadOssFile({ file, size, ticket, getTicket, storageHost = process.env.SOURCE_STORAGE_HOST, put = curlPut, log = console.error, sleep, now = Date.now, budgetMs = 30 * 60 * 1000 }) {
   if (!Number.isSafeInteger(size) || size <= 0) throw protocolError();
   const started = now();
   let attempt = 0;
-  log('Upload route: direct OSS' + (new URL(ossTicket(ticket).upload).hostname.includes('.oss-accelerate.') ? ' (transfer acceleration)' : ' (regional endpoint)'));
+  log('Upload route: direct OSS' + (new URL(ossTicket(ticket, storageHost).upload).hostname.includes('.oss-accelerate.') ? ' (transfer acceleration)' : ' (regional endpoint)'));
   return withRetry(async () => {
     const remaining = budgetMs - (now() - started);
     if (remaining <= 0) throw Object.assign(new Error('Upload deadline exceeded'), { code: 'EUPLOADDEADLINE', retryable: false });
     const current = attempt++ === 0 ? ticket : await getTicket();
-    const urls = ossTicket(current);
+    const urls = ossTicket(current, storageHost);
     mask(urls.upload, log); mask(urls.download, log);
     const response = await put({ file, url: urls.upload, deadlineMs: remaining, size, log });
     if (response.status < 200 || response.status >= 300) throw Object.assign(new Error('Storage HTTP ' + response.status), {

@@ -55,13 +55,13 @@ const session = {
 const response = data => ({ status: 200, text: JSON.stringify({ code: 200, data }) });
 const noWait = async () => {};
 const oss = {
-  storage: 'oss', upload_url: 'https://private-bucket.oss-accelerate.aliyuncs.com/ipa/XY/signed.ipa?Signature=private-secret',
+  storage: 'oss', upload_url: 'https://example-bucket.oss-accelerate.aliyuncs.com/ipa/sample/signed.ipa?Signature=private-secret',
   upload_headers: { 'Content-Type': 'application/octet-stream' },
-  signed_ipa_url: 'https://private-bucket.oss-cn-hangzhou.aliyuncs.com/ipa/XY/signed.ipa',
+  signed_ipa_url: 'https://example-bucket.oss-example-region.aliyuncs.com/ipa/sample/signed.ipa',
 };
 test('OSS upload streams one file directly and retains the original public download host', async () => {
   const logs = [], calls = [];
-  const result = await uploadOssFile({ file: 'signed.ipa', size: 512, ticket: oss, log: line => logs.push(line),
+  const result = await uploadOssFile({ storageHost: '', file: 'signed.ipa', size: 512, ticket: oss, log: line => logs.push(line),
     getTicket: () => assert.fail('No unnecessary refresh'), put: async options => { calls.push(options); return { status: 200, bytes: 512 }; },
   });
   assert.equal(calls.length, 1);
@@ -70,32 +70,35 @@ test('OSS upload streams one file directly and retains the original public downl
   assert.equal(result, oss.signed_ipa_url);
   assert.equal(logs[0], 'Upload route: direct OSS (transfer acceleration)');
   assert.ok(!logs[0].includes('OpenList'));
-  assert.ok(!logs.filter(line => !line.startsWith('::add-mask::')).join('\n').includes('private-bucket'));
+  assert.ok(!logs.filter(line => !line.startsWith('::add-mask::')).join('\n').includes('example-bucket'));
 });
 test('regional OSS route is identified without exposing storage addresses', async () => {
-  const ticket = { ...oss, upload_url: oss.upload_url.replace('.oss-accelerate.', '.oss-cn-hangzhou.') };
+  const ticket = { ...oss, upload_url: oss.upload_url.replace('.oss-accelerate.', '.oss-example-region.') };
   const logs = [];
-  await uploadOssFile({ file: 'signed.ipa', size: 512, ticket, log: line => logs.push(line),
+  await uploadOssFile({ storageHost: '', file: 'signed.ipa', size: 512, ticket, log: line => logs.push(line),
     getTicket: () => assert.fail('Unexpected refresh'), put: async () => ({ status: 200, bytes: 512 }) });
   assert.equal(logs[0], 'Upload route: direct OSS (regional endpoint)');
 });
 test('expired OSS credentials refresh before retry; storage response contents stay private', async () => {
   let uploads = 0, refreshes = 0;
   const refreshed = { ...oss, upload_url: oss.upload_url.replace('private-secret', 'fresh-secret') };
-  await uploadOssFile({ file: 'signed.ipa', size: 512, ticket: oss, log: () => {}, sleep: noWait,
+  await uploadOssFile({ storageHost: '', file: 'signed.ipa', size: 512, ticket: oss, log: () => {}, sleep: noWait,
     getTicket: async () => { refreshes++; return refreshed; },
     put: async options => { if (++uploads === 1) return { status: 403, bytes: 0 }; assert.equal(options.url, refreshed.upload_url); return { status: 200, bytes: 512 }; },
   });
   assert.equal(uploads, 2); assert.equal(refreshes, 1);
 });
 test('OSS endpoints cannot redirect private data to an arbitrary host or return a different object', async () => {
-  for (const ticket of [{ ...oss, upload_url: 'https://attacker.example/file' }, { ...oss, signed_ipa_url: oss.signed_ipa_url + 'wrong' }]) {
-    await assert.rejects(uploadOssFile({ file: 'signed.ipa', size: 512, ticket, log: () => {}, put: () => assert.fail() }), error => error.code === 'EPROTOCOL');
+  for (const ticket of [{ ...oss, upload_url: oss.upload_url.replace('example-bucket','other-bucket') }, { ...oss, upload_url: 'https://attacker.example/file' }, { ...oss, signed_ipa_url: oss.signed_ipa_url + 'wrong' }]) {
+    await assert.rejects(uploadOssFile({ storageHost: '', file: 'signed.ipa', size: 512, ticket, log: () => {}, put: () => assert.fail() }), error => error.code === 'EPROTOCOL');
   }
+});
+test('configured host restricts upload tickets even if both URLs agree', async () => {
+  await assert.rejects(uploadOssFile({ storageHost: 'other.example', file: 'signed.ipa', size: 512, ticket: oss, put: () => assert.fail() }), error => error.code === 'EPROTOCOL');
 });
 test('incomplete OSS transfers and redirects never publish a successful output', async () => {
   for (const reply of [{ status: 200, bytes: 511 }, { status: 302, bytes: 512 }]) {
-    await assert.rejects(uploadOssFile({ file: 'signed.ipa', size: 512, ticket: oss, log: () => {}, put: async () => reply }));
+    await assert.rejects(uploadOssFile({ storageHost: '', file: 'signed.ipa', size: 512, ticket: oss, log: () => {}, put: async () => reply }));
   }
 });
 

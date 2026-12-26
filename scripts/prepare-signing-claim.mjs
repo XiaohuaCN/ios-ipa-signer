@@ -12,8 +12,8 @@ export async function prepareClaim(path='claim.json', directory='.', log=console
   }
   const source=new URL(claim.source_ipa_url);
   if(source.protocol!=='https:'||source.username||source.password)throw new Error('ECLAIM');
-  const values=[claim.claim_token,claim.source_ipa_url,claim.p12_base64,claim.mobileprovision_base64,claim.upload_url,claim.signed_ipa_url,...Object.values(claim.upload_headers||{})];
-  // Very short passwords (e.g. "1") never go to stdout. Registering them as
+  const values=[claim.job_id,claim.claim_token,claim.source_ipa_url,claim.p12_base64,claim.mobileprovision_base64,claim.upload_url,claim.signed_ipa_url,...Object.values(claim.upload_headers||{})];
+  // Very short passwords never go to stdout. Registering them as
   // masks would erase unrelated status codes and timings from every log line.
   if(claim.p12_password.length>=4)values.push(claim.p12_password);
   const original=process.env.SOURCE_STORAGE_HOST,accelerated=process.env.SOURCE_ACCELERATED_HOST;
