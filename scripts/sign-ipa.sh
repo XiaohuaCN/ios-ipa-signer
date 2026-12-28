@@ -85,6 +85,13 @@ verify_output() {
   [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" == "$BUNDLE_ID" ]] || return 1
   /usr/bin/cmp -s "$WORK/profile.mobileprovision" "$app/embedded.mobileprovision" || return 1
   /usr/bin/codesign --verify --deep --all-architectures "$app" || return 1
+  # iOS resource seals can treat embedded libraries as ordinary files.
+  /usr/bin/find "$app" \( -type f -iname '*.dylib' -o -type d \( -name '*.framework' -o -name '*.appex' -o -name '*.app' \) \) -print0 > "$WORK/nested" || return 1
+  local item
+  while IFS= read -r -d '' item; do
+    [[ "$item" == "$app" ]] && continue
+    /usr/bin/codesign --verify --all-architectures "$item" || return 1
+  done < "$WORK/nested"
   /usr/bin/codesign -d --extract-certificates="$WORK/leaf" "$app" || return 1
   /usr/bin/openssl x509 -inform DER -in "$WORK/leaf0" -checkend 0 -noout || return 1
   /usr/bin/security cms -D -i "$app/embedded.mobileprovision" -o "$WORK/profile.plist" || return 1
