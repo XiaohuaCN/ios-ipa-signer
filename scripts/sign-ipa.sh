@@ -46,8 +46,6 @@ BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw -o - "$WORK/input-Info.plist
 # zsign follows the same nested-code model as LCSign: injected dylibs and
 # frameworks are signed as code objects without inheriting the root app's
 # entitlements, while app/extension bundles receive the provisioning profile.
-# LCSign's working output contains SHA-1 and SHA-256 CodeDirectories. Current
-# zsign defaults to SHA-256 only, so explicitly request its dual-hash mode.
 #
 # Enable iOS Files integration. zsign intentionally rewrites Info.plist while
 # applying this setting; both binary and XML plist formats are valid to iOS.
@@ -56,7 +54,6 @@ BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw -o - "$WORK/input-Info.plist
 # pairs (notably emoji) while building the CodeDirectory.
 ZSIGN_ARGS=(
   -f
-  --legacy_sha1
   -z 9
   -S
   -k "$WORK/cert.p12"
@@ -79,11 +76,33 @@ zsign "${ZSIGN_ARGS[@]}" "$INPUT_IPA"
   exit 1
 }
 
-# Confirm that the archive contains exactly one root app before uploading it.
-APP_COUNT="$(LC_ALL=C unzip -Z1 "$OUTPUT_IPA" | LC_ALL=C sed -n 's#^Payload/\([^/]*\.app\)/.*#\1#p' | LC_ALL=C sort -u | wc -l | tr -d ' ')"
-[ "$APP_COUNT" = '1' ] || {
-  echo "Signed IPA contains $APP_COUNT root app bundles; expected exactly one" >&2
-  exit 1
+verify_output() {
+  /usr/bin/unzip -tqq "$OUTPUT_IPA" || return 1
+  /usr/bin/ditto -x -k "$OUTPUT_IPA" "$WORK/verify" || return 1
+  local apps=("$WORK/verify/Payload/"*.app)
+  [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" && ! -L "${apps[0]}" ]] || return 1
+  local app="${apps[0]}"
+  [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" == "$BUNDLE_ID" ]] || return 1
+  /usr/bin/cmp -s "$WORK/profile.mobileprovision" "$app/embedded.mobileprovision" || return 1
+  /usr/bin/codesign --verify --deep --all-architectures "$app" || return 1
+  /usr/bin/codesign -d --extract-certificates="$WORK/leaf" "$app" || return 1
+  /usr/bin/openssl x509 -inform DER -in "$WORK/leaf0" -checkend 0 -noout || return 1
+  /usr/bin/security cms -D -i "$app/embedded.mobileprovision" -o "$WORK/profile.plist" || return 1
+  python3 - "$WORK/profile.plist" "$WORK/leaf0" <<'PY'
+import datetime
+import pathlib
+import plistlib
+import sys
+profile = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+if profile['ExpirationDate'] <= datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
+    sys.exit(1)
+if pathlib.Path(sys.argv[2]).read_bytes() not in profile['DeveloperCertificates']:
+    sys.exit(1)
+PY
 }
 
-echo "Created $OUTPUT_IPA with LCSign-compatible nested signing"
+if ! verify_output >/dev/null 2>&1; then
+  rm -f -- "$OUTPUT_IPA"
+  exit 86
+fi
+echo "Signed archive verified"

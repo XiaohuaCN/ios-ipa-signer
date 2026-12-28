@@ -17,7 +17,7 @@ export function runPrivateSigner({ command='bash',args=['scripts/sign-ipa.sh','i
       }
     };
     child.stdout.on('data',inspect);child.stderr.on('data',inspect);
-    const finish=code=>{if(finished)return;finished=true;process.removeListener('SIGTERM',term);process.removeListener('SIGINT',interrupt);log(code===0?'Signing completed successfully':'Signing failed (exit '+code+')');log('Signing step elapsed '+((Date.now()-started)/1000).toFixed(2)+'s');resolve(code)};
+    const finish=code=>{if(finished)return;finished=true;process.removeListener('SIGTERM',term);process.removeListener('SIGINT',interrupt);log(code===0?'Signing and archive verification completed successfully':code===86?'Signature verification failed; upload blocked':'Signing failed (exit '+code+')');log('Signing step elapsed '+((Date.now()-started)/1000).toFixed(2)+'s');resolve(code)};
     child.on('error',()=>finish(1));child.on('close',(code,signal)=>finish(Number.isInteger(code)?code:signal==='SIGTERM'?143:signal==='SIGINT'?130:1));
   });
 }

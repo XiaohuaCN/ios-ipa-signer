@@ -34,3 +34,11 @@ test('root Info.plist lookup consumes the full unzip listing instead of causing 
   assert.match(source,/Info\.plist.*&& !found \{ print; found=1 \}/);
   assert.doesNotMatch(source,/Info\.plist.*\{ print; exit \}/);
 });
+
+test('signature rejection propagates without raw diagnostics',async()=>{
+  const logs=[];
+  const code=await runPrivateSigner({command:process.execPath,args:['-e','console.error("private-path");process.exit(86)'],log:line=>logs.push(line)});
+  assert.equal(code,86);
+  assert.ok(logs.includes('Signature verification failed; upload blocked'));
+  assert.ok(!logs.join('').includes('private-path'));
+});
