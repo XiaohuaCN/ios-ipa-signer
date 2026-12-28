@@ -50,6 +50,16 @@ jobs:
           brew install pkg-config openssl@3
           git clone --quiet --filter=blob:none https://github.com/zhlynn/zsign.git "$RUNNER_TEMP/zsign"
           git -C "$RUNNER_TEMP/zsign" checkout --quiet 614caa8d1ca949e260e5746144aa52d27a4b08d6
+          # Align between slices only. Trailing padding breaks Apple verification.
+          python3 - "$RUNNER_TEMP/zsign/src/macho.cpp" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          padding = "strPadding.append((uAlign - sSize % uAlign), 0);"
+          if source.count(padding) != 1:
+              sys.exit("Unexpected signer source")
+          path.write_text(source.replace(padding, "if (i + 1 < arrArches.size()) " + padding))
+          PY
           make -C "$RUNNER_TEMP/zsign/build/macos" -j2
           echo "$RUNNER_TEMP/zsign/bin" >> "$GITHUB_PATH"
 
