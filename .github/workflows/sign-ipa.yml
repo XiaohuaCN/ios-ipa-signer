@@ -2,6 +2,12 @@ name: Sign IPA Queue
 
 on:
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: Queue attempt (0 initial, 1 first retry, 2 last retry)
+        type: choice
+        default: '0'
+        options: ['0', '1', '2']
   schedule:
     - cron: '2-59/5 * * * *'
 
@@ -15,7 +21,7 @@ concurrency:
 jobs:
   sign:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.attempt == '2' && 'macos-latest' || inputs.attempt == '1' && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 120
     env:
       SIGNING_SERVICE_URL: ${{ secrets.SIGNING_SERVICE_URL }}
