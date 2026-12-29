@@ -53,7 +53,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install pkg-config openssl@3
+          # Intel images may lack Homebrew bottles. Reuse the image toolchain.
+          if ! command -v pkg-config >/dev/null; then
+            brew install pkg-config
+          fi
+          ssl_prefix="$(brew --prefix openssl@3)"
+          if [[ ! -f "$ssl_prefix/include/openssl/ssl.h" || ! -f "$ssl_prefix/lib/pkgconfig/openssl.pc" ]]; then
+            brew install openssl@3
+          fi
+          export PKG_CONFIG_PATH="$ssl_prefix/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          pkg-config --atleast-version=3 openssl
           git clone --quiet --filter=blob:none https://github.com/zhlynn/zsign.git "$RUNNER_TEMP/zsign"
           git -C "$RUNNER_TEMP/zsign" checkout --quiet 614caa8d1ca949e260e5746144aa52d27a4b08d6
           # Align between slices only. Trailing padding breaks Apple verification.
