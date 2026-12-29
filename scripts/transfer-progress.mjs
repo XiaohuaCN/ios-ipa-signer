@@ -38,6 +38,16 @@ export function createTransferProgress(direction, { total = 0, log = console.err
         else { buffer = ''; oversized = true; }
       }
     },
-    end() { if (buffer || oversized) accept(); emit(true); },
+    end(count, seconds) {
+      if (buffer || oversized) accept();
+      // curl's human-readable meter varies across macOS images.
+      // Use machine-readable counts for the final successful transfer.
+      if (Number.isSafeInteger(count) && count > 0 && (!Number(total) || count === Number(total)) &&
+          Number.isFinite(seconds) && seconds >= 0 && seconds < 86400) {
+        latest = { transferred: count, total: count, speed: seconds ? count / seconds : 0,
+          elapsed: new Date(seconds * 1000).toISOString().slice(11, 19), remaining: '0:00:00' };
+      }
+      emit(true);
+    },
   };
 }

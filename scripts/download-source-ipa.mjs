@@ -23,14 +23,18 @@ export function curlDownload(url, file, { ossAuth, allowHttp = false, connectSec
       '--proto', protocol, '--proto-redir', protocol,
       '--connect-timeout', String(connectSeconds), '--speed-limit', '1024',
       '--speed-time', String(idleSeconds), '--max-time', String(maxSeconds),
-      '--progress-meter', '--output', file, '--write-out', '%{http_code}',
+      '--progress-meter', '--output', file, '--write-out', '%{http_code} %{size_download} %{time_total}',
     ], { stdio: ['pipe', 'pipe', 'pipe'] });
     const progress = createTransferProgress('download', { total: expectedSize, log, intervalMs: progressIntervalMs });
     child.stderr.on('data', chunk => progress.push(chunk));
     let status = '';
     child.stdout.on('data', bytes => { if (status.length < 100) status += bytes.toString(); });
     child.on('error', () => reject(error('ECURL')));
-    child.on('close', code => { progress.end(); resolveResult({ code: Number.isInteger(code) ? code : -1, status: Number(status.trim()) || 0 }); });
+    child.on('close', code => {
+      const [http, count, elapsed] = status.trim().split(/\s+/).map(Number);
+      progress.end(code === 0 && http === 200 ? count : undefined, elapsed);
+      resolveResult({ code: Number.isInteger(code) ? code : -1, status: http || 0 });
+    });
     child.stdin.on('error', () => {});
     if (ossAuth) child.stdin.write('header = "Date: ' + ossAuth.date + '"\nheader = "Authorization: ' + ossAuth.authorization + '"\n');
     child.stdin.end('url = "' + url.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"\n');

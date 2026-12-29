@@ -137,10 +137,10 @@ export function curlPut({ file, url, deadlineMs, size = 0, log = console.error, 
     child.on('error', () => { clearTimeout(timer); reject(Object.assign(new Error('Upload process unavailable'), { code: 'EPROCESS', retryable: false })); });
     child.on('close', code => {
       clearTimeout(timer);
-      progress.end();
+      const fields = output.trim().split(/\s+/);
+      progress.end(!tooLarge && code === 0 && fields[0] === '200' ? Number(fields[1]) : undefined, Number(fields[2]));
       if (tooLarge) return reject(protocolError());
       if (code !== 0) return reject(Object.assign(new Error('Storage connection interrupted'), { code: 'ECURL_' + (Number.isInteger(code) ? code : 'TIMEOUT') }));
-      const fields = output.trim().split(/\s+/);
       if (fields.length !== 3 || !/^\d{3}$/.test(fields[0]) || !Number.isFinite(Number(fields[1]))) return reject(protocolError());
       resolve({ status: Number(fields[0]), bytes: Number(fields[1]) });
     });
